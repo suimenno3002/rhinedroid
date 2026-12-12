@@ -344,6 +344,10 @@ public final class ArchiveScene {
     public var depthOfField: Bool { introTime == nil && focusDepth }
     public var instanceCount: Int { introTime != nil ? ShelfLayout.introCount : ShelfLayout.count }
     public var placementValue: Double { min(max(placement.sample(animationTime).value, 0), 1) }
+    public var overviewProgress: Double { min(max(overviewMotion.value, 0), 1) }
+    public var isOverviewSettled: Bool {
+        overviewMotion.settled(target: overviewTarget) && motion.settled(Float(animationTime)) && !cameraMoving
+    }
 
     public func uniforms(kind: Int) -> ArchiveUniforms {
         let now = Float(animationTime)

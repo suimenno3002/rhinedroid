@@ -96,20 +96,202 @@ struct LyricsView: View {
     }
 }
 
-/// Third detail tab: album notes sheet.
+/// Caches Subsonic `getAlbumInfo2` metadata (editorial notes, MusicBrainz ID) per album.
+@MainActor @Observable
+final class AlbumInfoStore {
+    static let shared = AlbumInfoStore()
+    private(set) var cache: [String: AlbumInfo] = [:]
+    private var loading = Set<String>()
+
+    func info(for albumId: String, client: SubsonicClient?) -> AlbumInfo? {
+        if let info = cache[albumId] { return info }
+        guard let client, !loading.contains(albumId) else { return nil }
+        loading.insert(albumId)
+        Task {
+            let fetched = try? await client.albumInfo(id: albumId)
+            cache[albumId] = fetched ?? AlbumInfo()
+            loading.remove(albumId)
+        }
+        return nil
+    }
+}
+
+/// Third detail tab: Subsonic album notes + Rhine archive specification datasheet + whole-album actions.
 struct AlbumAboutView: View {
     let album: Album
     let songs: [Song]
+    @Environment(AppModel.self) private var model
     @Environment(\.palette) private var palette
+    @State private var feedback: String?
+    @State private var feedbackTask: Task<Void, Never>?
 
     var body: some View {
+        let info = AlbumInfoStore.shared.info(for: album.id, client: model.client)
+        let notes = info?.cleanedNotes
+
         VStack(alignment: .leading, spacing: 0) {
-            Text("ABOUT THIS ALBUM").font(.mi(8)).tracking(1.5).foregroundStyle(palette.muted).padding(.top, 24).padding(.bottom, 10)
-            Text("\(album.artist ?? "未知歌手") · \(album.year.map(String.init) ?? "年份未提供") · \(album.genre ?? "未分类")")
-                .font(.mi(12)).lineSpacing(9).foregroundStyle(palette.ink)
-            Text("来源：Navidrome 音乐库").font(.mi(11)).foregroundStyle(palette.muted).padding(.top, 10)
+            if let notes {
+                sectionHeader("NOTES / 专辑简介", topPadding: 20)
+                Text(notes)
+                    .font(.mi(12.5))
+                    .lineSpacing(7)
+                    .foregroundStyle(palette.ink)
+                    .textSelection(.enabled)
+                    .padding(.bottom, 18)
+                Rectangle().fill(palette.line).frame(height: 1)
+            }
+
+            sectionHeader("ARCHIVE SPECIFICATION / 档案规格", topPadding: notes == nil ? 20 : 18)
+            specRow(
+                left: ("VOLUMES & TRACKS / 碟数与曲目", volumesText),
+                right: ("DURATION / 总时长", durationText)
+            )
+            specRow(
+                left: ("FORMAT / 音频编码", formatText),
+                right: ("BITRATE / 码率规格", bitrateText)
+            )
+            specRow(
+                left: ("CATALOGUED / 入库记录", createdText),
+                right: ("ARCHIVE ID / 档案编号", archiveCode(info))
+            )
+
+            if !songs.isEmpty {
+                HStack(spacing: 8) {
+                    Text("ACTIONS / 档案操作")
+                        .font(.mi(8)).tracking(1.5).foregroundStyle(palette.muted)
+                    if let feedback {
+                        HStack(spacing: 5) {
+                            Circle().fill(palette.accent).frame(width: 4, height: 4)
+                            Text(feedback).font(.mi(10)).foregroundStyle(palette.accent)
+                        }
+                        .transition(.opacity)
+                    }
+                }
+                .padding(.top, 22)
+                .padding(.bottom, 6)
+
+                actionRow("下一首播放整张专辑", glyph: "↗") {
+                    model.player.playNext(songs)
+                    showFeedback("已加入下一首播放")
+                }
+                actionRow("追加至当前播放队列", glyph: "↗") {
+                    model.player.append(songs)
+                    showFeedback("已追加 \(songs.count) 首至队列")
+                }
+                if !model.playlists.isEmpty {
+                    Menu {
+                        ForEach(model.playlists) { list in
+                            Button(list.name) {
+                                model.add(songs, to: list)
+                                showFeedback("已加入「\(list.name)」")
+                            }
+                        }
+                    } label: {
+                        HStack {
+                            Text("整张加入歌单").font(.mi(12)).foregroundStyle(palette.ink)
+                            Spacer()
+                            Text("+").font(.mi(16)).foregroundStyle(palette.muted)
+                        }
+                        .padding(.vertical, 10)
+                        .frame(minHeight: 44)
+                        .overlay(alignment: .bottom) { Rectangle().fill(palette.line).frame(height: 1) }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .hoverEffect(.highlight)
+                }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.bottom, 28)
+        .padding(.bottom, 32)
+        .onDisappear { feedbackTask?.cancel() }
+    }
+
+    private var volumesText: String {
+        let discs = max(1, Set(songs.compactMap(\.discNumber)).count)
+        let count = songs.isEmpty ? (album.songCount ?? 0) : songs.count
+        return discs > 1 ? "\(discs) DISCS · \(count) 首" : "1 DISC · \(count) 首"
+    }
+
+    private var durationText: String {
+        let total = songs.isEmpty ? (album.duration ?? 0) : songs.reduce(0) { $0 + ($1.duration ?? 0) }
+        return total > 0 ? clockText(total) : "未提供"
+    }
+
+    private var formatText: String {
+        let formats = Array(Set(songs.compactMap { $0.suffix?.uppercased() })).sorted()
+        return formats.isEmpty ? "NAVIDROME STREAM" : formats.joined(separator: " / ")
+    }
+
+    private var bitrateText: String {
+        let rates = songs.compactMap(\.bitRate).filter { $0 > 0 }
+        guard let lo = rates.min(), let hi = rates.max() else { return "原盘流 / 未标注" }
+        return lo == hi ? "\(lo) kbps" : "\(lo)–\(hi) kbps"
+    }
+
+    private var createdText: String {
+        if let created = album.created, created.count >= 10 {
+            return String(created.prefix(10))
+        }
+        return "Navidrome 音乐库"
+    }
+
+    private func archiveCode(_ info: AlbumInfo?) -> String {
+        if let mbid = info?.musicBrainzId, !mbid.isEmpty {
+            return "MB-\(mbid.prefix(8).uppercased())"
+        }
+        return "ND-\(album.id.prefix(8).uppercased())"
+    }
+
+    private func sectionHeader(_ text: String, topPadding: CGFloat) -> some View {
+        Text(text)
+            .font(.mi(8))
+            .tracking(1.5)
+            .foregroundStyle(palette.muted)
+            .padding(.top, topPadding)
+            .padding(.bottom, 10)
+    }
+
+    private func specRow(left: (String, String), right: (String, String)) -> some View {
+        HStack(alignment: .top, spacing: 18) {
+            specCell(label: left.0, value: left.1)
+            specCell(label: right.0, value: right.1)
+        }
+        .padding(.vertical, 11)
+        .overlay(alignment: .bottom) { Rectangle().fill(palette.line).frame(height: 1) }
+    }
+
+    private func specCell(label: String, value: String) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(label).font(.mi(7)).tracking(0.6).foregroundStyle(palette.muted).lineLimit(1)
+            Text(value).font(.mi(11.5)).monospacedDigit().foregroundStyle(palette.ink).lineLimit(1).truncationMode(.tail)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func actionRow(_ title: String, glyph: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack {
+                Text(title).font(.mi(12)).foregroundStyle(palette.ink)
+                Spacer()
+                Text(glyph).font(.mi(16)).foregroundStyle(palette.muted)
+            }
+            .padding(.vertical, 10)
+            .frame(minHeight: 44)
+            .overlay(alignment: .bottom) { Rectangle().fill(palette.line).frame(height: 1) }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .hoverEffect(.highlight)
+    }
+
+    private func showFeedback(_ message: String) {
+        feedbackTask?.cancel()
+        withAnimation(.easeOut(duration: 0.18)) { feedback = message }
+        feedbackTask = Task {
+            try? await Task.sleep(for: .milliseconds(1600))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeIn(duration: 0.25)) { feedback = nil }
+        }
     }
 }

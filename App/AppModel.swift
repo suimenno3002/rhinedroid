@@ -73,6 +73,7 @@ final class AppModel {
         shelf?.onNavigate = { [weak self] axis, direction in
             guard let self else { return }
             if axis == "detail" { if self.mode == .detail { self.navigateDetail(direction) } }
+            else if self.overview && axis == "lane" { self.stepLane(direction, inOverview: true) }
             else { self.navigate(axis: axis, direction: direction) }
         }
         shelf?.onPhase = { [weak self] phase in self?.phase = phase }

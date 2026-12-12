@@ -114,6 +114,10 @@ struct RootView: View {
                         else if model.mode == .archive { model.open() }
                     }
                     .keyboardShortcut(.return, modifiers: [])
+                    Button("") {
+                        if model.mode == .archive && !model.layout.albums.isEmpty { model.toggleOverview() }
+                    }
+                    .keyboardShortcut("v", modifiers: [])
                 }
             }
             .frame(width: 0, height: 0)

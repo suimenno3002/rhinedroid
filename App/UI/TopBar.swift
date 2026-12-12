@@ -58,11 +58,7 @@ struct TopBar: View {
         let hidden = model.overview
         IconButton(icon: .folder) { model.panel = .library }.fade(hidden)
         IconButton(icon: .search) { model.panel = .search }.fade(hidden)
-        // ↻ requests a rotation upstream; iPad rotates with the device, so it toggles playlists here.
-        Button { model.panel = .playlists } label: {
-            Text("↻").font(.mi(12)).foregroundStyle(palette.ink).frame(width: 48, height: 48).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain).hoverEffect(.highlight).fade(hidden)
+        IconButton(icon: .playlists) { model.panel = .playlists }.fade(hidden)
         IconButton(icon: .settings) { model.panel = .settings }.fade(hidden)
     }
 

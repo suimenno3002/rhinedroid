@@ -294,6 +294,9 @@ struct BottomLine: View {
             Spacer()
             if !portrait {
                 Text("METAL · GPU INSTANCING / \(model.theme == .night ? "深夜" : "暖昼") / V0.2.0")
+                    .opacity(model.overview ? 0 : 1)
+                    .offset(y: model.overview ? -6 : 0)
+                    .animation(.timingCurve(0.4, 0, 0.2, 1, duration: 0.36), value: model.overview)
             }
         }
         .font(.mi(portrait ? 7 : 8)).tracking(1.1).foregroundStyle(palette.muted)

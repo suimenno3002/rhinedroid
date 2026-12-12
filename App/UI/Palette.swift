@@ -78,8 +78,44 @@ enum CoverTintExtractor {
     }
 }
 
+/// Static 128×128 TPDF monochrome grain tile: eliminates 8-bit gradient banding in the deep-night
+/// vignette and lends a subtle warm-paper tooth in daylight, with zero net luminance shift.
+private enum PaperGrain {
+    static let tile: Image = {
+        let side = 128
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        var state: UInt64 = 0x9E37_79B9_7F4A_7C15
+        for i in stride(from: 0, to: pixels.count, by: 4) {
+            state ^= state << 13
+            state ^= state >> 7
+            state ^= state << 17
+            let a = Int(state & 0xFF)
+            let b = Int((state >> 8) & 0xFF)
+            let signed = (a + b) - 255
+            let alpha = UInt8(min(255, abs(signed)))
+            let premultipliedWhite: UInt8 = signed >= 0 ? alpha : 0
+            pixels[i] = premultipliedWhite
+            pixels[i + 1] = premultipliedWhite
+            pixels[i + 2] = premultipliedWhite
+            pixels[i + 3] = alpha
+        }
+        let space = CGColorSpaceCreateDeviceRGB()
+        guard let provider = CGDataProvider(data: Data(pixels) as CFData),
+              let cg = CGImage(
+                  width: side, height: side,
+                  bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: side * 4,
+                  space: space,
+                  bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                  provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent
+              ) else {
+            return Image(uiImage: UIImage())
+        }
+        return Image(uiImage: UIImage(cgImage: cg, scale: 2.0, orientation: .up))
+    }()
+}
+
 /// `.music-vignette` (music.css:114-126, music-theme.css:115-159, android.css:184-186)
-/// plus a very restrained ambient tint echoing the selected album's artwork.
+/// plus a very restrained ambient tint echoing the selected album's artwork and TPDF paper grain.
 struct Vignette: View {
     var night: Double
     var detail: Bool
@@ -92,38 +128,44 @@ struct Vignette: View {
         let side: (Double, Double, Double) = portrait ? (0.24, 0.48, 0.70) : detail ? (0.24, 0.48, 0.70) : (0.32, 0.58, 0.78)
         let sideOpacity = portrait ? 0.0 : 1.0
         ZStack {
-            if let ambientTint {
-                RadialGradient(
-                    colors: [ambientTint.opacity(0.055 * (1 - night) + 0.11 * night), .clear],
-                    center: detail ? (portrait ? UnitPoint(x: 0.5, y: 0.25) : UnitPoint(x: 0.26, y: 0.52)) : UnitPoint(x: 0.34, y: 0.46),
-                    startRadius: 20,
-                    endRadius: 680
-                )
-                .animation(.easeInOut(duration: 0.8), value: ambientTint)
-            }
-            LinearGradient(stops: [
-                .init(color: palette.veil, location: 0), .init(color: .clear, location: 0.23),
-                .init(color: .clear, location: 0.75), .init(color: palette.veil, location: 1),
-            ], startPoint: .top, endPoint: .bottom)
-            .opacity(1 - night)
             ZStack {
+                if let ambientTint {
+                    RadialGradient(
+                        colors: [ambientTint.opacity(0.055 * (1 - night) + 0.11 * night), .clear],
+                        center: detail ? (portrait ? UnitPoint(x: 0.5, y: 0.25) : UnitPoint(x: 0.26, y: 0.52)) : UnitPoint(x: 0.34, y: 0.46),
+                        startRadius: 20,
+                        endRadius: 680
+                    )
+                    .animation(.easeInOut(duration: 0.8), value: ambientTint)
+                }
                 LinearGradient(stops: [
-                    .init(color: night5.opacity(0.4), location: 0), .init(color: .clear, location: 0.24),
-                    .init(color: .clear, location: 0.73), .init(color: night5.opacity(0.72), location: 1),
+                    .init(color: palette.veil, location: 0), .init(color: .clear, location: 0.23),
+                    .init(color: .clear, location: 0.75), .init(color: palette.veil, location: 1),
                 ], startPoint: .top, endPoint: .bottom)
-                LinearGradient(stops: [
-                    .init(color: .clear, location: side.0),
-                    .init(color: night5.opacity(0.28 * sideOpacity), location: side.1),
-                    .init(color: night5.opacity(0.78 * sideOpacity), location: side.2),
-                    .init(color: night5.opacity(0.84 * sideOpacity), location: 1),
-                ], startPoint: .leading, endPoint: .trailing)
+                .opacity(1 - night)
+                ZStack {
+                    LinearGradient(stops: [
+                        .init(color: night5.opacity(0.4), location: 0), .init(color: .clear, location: 0.24),
+                        .init(color: .clear, location: 0.73), .init(color: night5.opacity(0.72), location: 1),
+                    ], startPoint: .top, endPoint: .bottom)
+                    LinearGradient(stops: [
+                        .init(color: .clear, location: side.0),
+                        .init(color: night5.opacity(0.28 * sideOpacity), location: side.1),
+                        .init(color: night5.opacity(0.78 * sideOpacity), location: side.2),
+                        .init(color: night5.opacity(0.84 * sideOpacity), location: 1),
+                    ], startPoint: .leading, endPoint: .trailing)
+                }
+                .opacity(night)
             }
-            .opacity(night)
+            .mask(LinearGradient(stops: [
+                .init(color: .clear, location: 0), .init(color: .black, location: 0.1),
+                .init(color: .black, location: 0.9), .init(color: .clear, location: 1),
+            ], startPoint: .top, endPoint: .bottom))
+
+            PaperGrain.tile
+                .resizable(resizingMode: .tile)
+                .opacity(0.017 * (1 - night) + 0.022 * night)
         }
-        .mask(LinearGradient(stops: [
-            .init(color: .clear, location: 0), .init(color: .black, location: 0.1),
-            .init(color: .black, location: 0.9), .init(color: .clear, location: 1),
-        ], startPoint: .top, endPoint: .bottom))
         .allowsHitTesting(false)
     }
 }

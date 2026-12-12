@@ -103,6 +103,10 @@ public final class SubsonicClient: Sendable {
         return album
     }
 
+    public func albumInfo(id: String) async throws -> AlbumInfo? {
+        try await call("getAlbumInfo2", ["id": id]).albumInfo
+    }
+
     public func genres() async throws -> [Genre] { try await call("getGenres").genres?.genre ?? [] }
 
     public func search(_ text: String, albums: Int = 20, songs: Int = 40) async throws -> SearchResult {

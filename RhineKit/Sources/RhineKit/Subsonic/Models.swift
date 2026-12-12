@@ -66,6 +66,44 @@ public struct Lyrics: Codable, Sendable {
     public let value: String?
 }
 
+public struct AlbumInfo: Codable, Hashable, Sendable {
+    public let notes: String?
+    public let musicBrainzId: String?
+    public let lastFmUrl: String?
+
+    public init(notes: String? = nil, musicBrainzId: String? = nil, lastFmUrl: String? = nil) {
+        self.notes = notes
+        self.musicBrainzId = musicBrainzId
+        self.lastFmUrl = lastFmUrl
+    }
+
+    /// Strips Last.fm link footers, HTML tags and entities from Subsonic `getAlbumInfo2` notes.
+    public var cleanedNotes: String? { Self.cleanNotes(notes) }
+
+    public static func cleanNotes(_ raw: String?) -> String? {
+        guard var text = raw, !text.isEmpty else { return nil }
+        text = text.replacingOccurrences(of: "<br\\s*/?>|</p>|<p>", with: "\n", options: [.regularExpression, .caseInsensitive])
+        text = text.replacingOccurrences(of: "<a\\b[^>]*>[^<]*last\\.fm[^<]*</a>\\s*\\.?", with: "", options: [.regularExpression, .caseInsensitive])
+        text = text.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+        for (entity, plain) in [("&nbsp;", " "), ("&quot;", "\""), ("&#39;", "'"), ("&apos;", "'"), ("&lt;", "<"), ("&gt;", ">"), ("&amp;", "&")] {
+            text = text.replacingOccurrences(of: entity, with: plain)
+        }
+        let paragraphs = text
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+        var collapsed: [String] = []
+        for line in paragraphs {
+            if line.isEmpty {
+                if collapsed.last?.isEmpty == false { collapsed.append("") }
+            } else {
+                collapsed.append(line)
+            }
+        }
+        let cleaned = collapsed.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        return cleaned.isEmpty ? nil : cleaned
+    }
+}
+
 /// Envelope for `{"subsonic-response": {...}}`.
 struct Envelope<Body: Decodable>: Decodable {
     let response: Body
@@ -79,6 +117,7 @@ struct ResponseBody: Decodable {
     let serverVersion: String?
     let albumList2: AlbumList?
     let album: Album?
+    let albumInfo: AlbumInfo?
     let genres: GenreList?
     let playlists: PlaylistList?
     let playlist: Playlist?

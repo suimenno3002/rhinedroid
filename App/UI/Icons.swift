@@ -84,7 +84,7 @@ struct SVGPath: Shape {
 
 /// The 24-unit icon set; `fill` parts are drawn filled, the rest stroked at 1.5 units (music-app.ts svg()).
 enum Icon {
-    case play, pause, stop, search, settings, previous, next, speaker, folder, grid, chevronLeft
+    case play, pause, stop, search, settings, playlists, previous, next, speaker, folder, grid, chevronLeft
 
     var strokes: [String] {
         switch self {
@@ -92,6 +92,7 @@ enum Icon {
         case .stop: ["M7 6h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Z"]
         case .search: ["M17 10.5a6.5 6.5 0 1 1-13 0a6.5 6.5 0 1 1 13 0Z", "m16 16 4.5 4.5"]
         case .settings: ["M4 7h16M4 17h16"]
+        case .playlists: ["M4 7h16", "M4 12h9", "M4 17h9", "M16 12L20.5 14.75L16 17.5Z"]
         case .previous: ["M5 5v14M19 5 8 12l11 7Z"]
         case .next: ["M19 5v14M5 5l11 7-11 7Z"]
         case .speaker: ["M4 9h4l5-4v14l-5-4H4Z", "M17 8a6 6 0 0 1 0 8M20 5a10 10 0 0 1 0 14"]
@@ -105,6 +106,7 @@ enum Icon {
         switch self {
         case .play: ["m9 5 11 7-11 7Z"]
         case .pause: ["M7 5h3v14H7zM14 5h3v14h-3z"]
+        case .playlists: ["M16 12L20.5 14.75L16 17.5Z"]
         case .previous: ["M19 5 8 12l11 7Z"]
         case .next: ["M5 5l11 7-11 7Z"]
         default: []

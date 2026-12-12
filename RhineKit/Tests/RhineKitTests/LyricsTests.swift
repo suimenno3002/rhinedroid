@@ -26,4 +26,10 @@ import Testing
         // From the Subsonic API docs: password "sesame", salt "c19b2d".
         #expect(SubsonicClient.token(password: "sesame", salt: "c19b2d") == "26719a1196d2a940705a59634eb18eab")
     }
+
+    @Test func cleansHtmlAndLastFmFooterFromAlbumNotes() {
+        let raw = "Recorded in &quot;Studio A&quot; &amp; mastered on tape.<br><br><p>Limited pressing.</p> <a target=\"_blank\" href=\"https://www.last.fm/music/Test\">Read more on Last.fm</a>."
+        #expect(AlbumInfo.cleanNotes(raw) == "Recorded in \"Studio A\" & mastered on tape.\n\nLimited pressing.")
+        #expect(AlbumInfo.cleanNotes("   <br/>  ") == nil)
+    }
 }
