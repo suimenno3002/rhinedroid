@@ -83,32 +83,50 @@ import Testing
         // ID3v2.4 with non-synchsafe 300-byte APIC frame (0x00, 0x00, 0x01, 0x2C: all bytes < 0x80!)
         // followed by a USLT frame using a single-byte 0x00 descriptor before UTF-16LE BOM.
         let apicPayload = [UInt8](repeating: 0xAB, count: 300)
-        let apicHeader: [UInt8] = Array("APIC".utf8) + [0x00, 0x00, 0x01, 0x2C, 0x00, 0x00]
-        let lyricUTF16 = Array("[00:10.00]秋绘翻唱".utf16).flatMap { [UInt8($0 & 0xFF), UInt8($0 >> 8)] }
-        let usltPayload: [UInt8] = [0x01, 0x58, 0x58, 0x58, 0x00, 0xFF, 0xFE] + lyricUTF16
+        var apicHeader = Array("APIC".utf8)
+        apicHeader.append(contentsOf: [0x00, 0x00, 0x01, 0x2C, 0x00, 0x00] as [UInt8])
+
+        var lyricUTF16: [UInt8] = []
+        for unit in "[00:10.00]秋绘翻唱".utf16 {
+            lyricUTF16.append(UInt8(unit & 0xFF))
+            lyricUTF16.append(UInt8(unit >> 8))
+        }
+        var usltPayload: [UInt8] = [0x01, 0x58, 0x58, 0x58, 0x00, 0xFF, 0xFE]
+        usltPayload.append(contentsOf: lyricUTF16)
+
         let uSize = usltPayload.count
-        let usltHeader: [UInt8] = Array("USLT".utf8) + [0, 0, UInt8((uSize >> 7) & 0x7F), UInt8(uSize & 0x7F), 0, 0]
-        let body = apicHeader + apicPayload + usltHeader + usltPayload
-        let bCount = body.count
-        let v24Header: [UInt8] = [
+        var usltHeader = Array("USLT".utf8)
+        usltHeader.append(contentsOf: [0, 0, UInt8((uSize >> 7) & 0x7F), UInt8(uSize & 0x7F), 0, 0] as [UInt8])
+
+        var fullV24: [UInt8] = []
+        let bCount = apicHeader.count + apicPayload.count + usltHeader.count + usltPayload.count
+        fullV24.append(contentsOf: [
             0x49, 0x44, 0x33, 0x04, 0x00, 0x00,
             UInt8((bCount >> 21) & 0x7F), UInt8((bCount >> 14) & 0x7F), UInt8((bCount >> 7) & 0x7F), UInt8(bCount & 0x7F),
-        ]
-        #expect(EmbeddedLyrics.extract(from: Data(v24Header + body)) == .found("[00:10.00]秋绘翻唱"))
+        ] as [UInt8])
+        fullV24.append(contentsOf: apicHeader)
+        fullV24.append(contentsOf: apicPayload)
+        fullV24.append(contentsOf: usltHeader)
+        fullV24.append(contentsOf: usltPayload)
+        #expect(EmbeddedLyrics.extract(from: Data(fullV24)) == .found("[00:10.00]秋绘翻唱"))
 
         // APEv2 footer at EOF of an MP3 frame stream
         let val = Array("[00:15.00]尾部APE歌词".utf8)
         let vLen = UInt32(val.count)
-        let item: [UInt8] = [UInt8(vLen & 0xFF), UInt8((vLen >> 8) & 0xFF), 0, 0, 0, 0, 0, 0]
-            + Array("Lyrics".utf8) + [0] + val
+        var item: [UInt8] = [UInt8(vLen & 0xFF), UInt8((vLen >> 8) & 0xFF), 0, 0, 0, 0, 0, 0]
+        item.append(contentsOf: Array("Lyrics".utf8))
+        item.append(0)
+        item.append(contentsOf: val)
+
         let tSize = UInt32(item.count + 32)
-        let footer: [UInt8] = Array("APETAGEX".utf8)
-            + [0xD0, 0x07, 0x00, 0x00] // version 2000
-            + [UInt8(tSize & 0xFF), UInt8((tSize >> 8) & 0xFF), 0, 0]
-            + [1, 0, 0, 0] // 1 item
-            + [0, 0, 0, 0] // footer flags (bit 29 == 0)
-            + [UInt8](repeating: 0, count: 8)
-        let fakeMP3: [UInt8] = [0xFF, 0xFB, 0x90, 0x64] + [UInt8](repeating: 0x55, count: 64) + item + footer
+        var fakeMP3: [UInt8] = [0xFF, 0xFB, 0x90, 0x64]
+        fakeMP3.append(contentsOf: [UInt8](repeating: 0x55, count: 64))
+        fakeMP3.append(contentsOf: item)
+        fakeMP3.append(contentsOf: Array("APETAGEX".utf8))
+        fakeMP3.append(contentsOf: [0xD0, 0x07, 0x00, 0x00] as [UInt8])
+        fakeMP3.append(contentsOf: [UInt8(tSize & 0xFF), UInt8((tSize >> 8) & 0xFF), 0, 0] as [UInt8])
+        fakeMP3.append(contentsOf: [1, 0, 0, 0, 0, 0, 0, 0] as [UInt8])
+        fakeMP3.append(contentsOf: [UInt8](repeating: 0, count: 8))
         #expect(EmbeddedLyrics.extract(from: Data(fakeMP3)) == .found("[00:15.00]尾部APE歌词"))
     }
 }
