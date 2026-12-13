@@ -66,6 +66,43 @@ public struct Lyrics: Codable, Sendable {
     public let value: String?
 }
 
+/// OpenSubsonic `getLyricsBySongId` structured lyrics entry (`lyricsList.structuredLyrics[]`).
+public struct StructuredLyric: Codable, Hashable, Sendable {
+    public struct Line: Codable, Hashable, Sendable {
+        public let start: Int?
+        public let value: String
+
+        public init(start: Int? = nil, value: String) {
+            self.start = start
+            self.value = value
+        }
+
+        enum CodingKeys: String, CodingKey { case start, value }
+
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            self.start = try c.decodeIfPresent(Int.self, forKey: .start)
+            self.value = try c.decodeIfPresent(String.self, forKey: .value) ?? ""
+        }
+    }
+
+    public let lang: String?
+    public let synced: Bool?
+    public let offset: Int?
+    public let line: [Line]?
+
+    public init(lang: String? = nil, synced: Bool? = nil, offset: Int? = nil, line: [Line]? = nil) {
+        self.lang = lang
+        self.synced = synced
+        self.offset = offset
+        self.line = line
+    }
+}
+
+public struct LyricsList: Codable, Sendable {
+    public let structuredLyrics: [StructuredLyric]?
+}
+
 public struct AlbumInfo: Codable, Hashable, Sendable {
     public let notes: String?
     public let musicBrainzId: String?
@@ -123,6 +160,7 @@ struct ResponseBody: Decodable {
     let playlist: Playlist?
     let searchResult3: SearchResult?
     let lyrics: Lyrics?
+    let lyricsList: LyricsList?
     let starred2: SearchResult?
 
     struct AlbumList: Decodable { let album: [Album]? }

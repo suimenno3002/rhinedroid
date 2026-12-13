@@ -139,11 +139,45 @@ public final class SubsonicClient: Sendable {
 
     public func deletePlaylist(id: String) async throws { _ = try await call("deletePlaylist", ["id": id]) }
 
-    /// Navidrome 0.47 has no OpenSubsonic `getLyricsBySongId`; `getLyrics` returns embedded tag text,
-    /// which is often raw LRC. Parse it with `LyricsParser`.
+    /// OpenSubsonic `getLyricsBySongId` — queries directly by immutable track ID and preserves
+    /// synced millisecond timestamps and multi-language lyric streams.
+    public func structuredLyrics(songId: String) async throws -> [StructuredLyric] {
+        try await call("getLyricsBySongId", ["id": songId]).lyricsList?.structuredLyrics ?? []
+    }
+
+    /// Legacy Subsonic `getLyrics(artist, title)` endpoint.
     public func lyrics(artist: String, title: String) async throws -> String? {
         let value = try await call("getLyrics", ["artist": artist, "title": title]).lyrics?.value
         return value?.isEmpty == false ? value : nil
+    }
+
+    /// Three-stage lyrics resolver:
+    /// 1. OpenSubsonic `getLyricsBySongId(id:)` (immune to subtitle parentheses & multi-artist display strings);
+    /// 2. Direct audio header embedded tag extraction (`FLAC` Vorbis Comment / `MP3` ID3v2 / `M4A` `©lyr`)
+    ///    when Navidrome skipped `jpn`/`zho` tags, lacked `getLyricsBySongId`, or wasn't full-scanned;
+    /// 3. Legacy `getLyrics` with subtitle-stripped title & primary-artist fallbacks.
+    public func lyricLines(for song: Song) async -> [LyricLine] {
+        if let structured = try? await structuredLyrics(songId: song.id) {
+            let parsed = LyricsParser.fromStructured(structured)
+            if !parsed.isEmpty { return parsed }
+        }
+
+        if let embedded = await EmbeddedLyrics.fetch(from: streamURL(id: song.id), session: session, suffix: song.suffix) {
+            let parsed = LyricsParser.parse(embedded)
+            if !parsed.isEmpty { return parsed }
+        }
+
+        let titles = LyricsParser.titleCandidates(for: song.title)
+        let artists = LyricsParser.artistCandidates(for: song.artist)
+        for title in titles {
+            for artist in artists {
+                if let raw = try? await lyrics(artist: artist, title: title) {
+                    let parsed = LyricsParser.parse(raw)
+                    if !parsed.isEmpty { return parsed }
+                }
+            }
+        }
+        return []
     }
 
     public func star(id: String, _ on: Bool = true) async throws { _ = try await call(on ? "star" : "unstar", ["id": id]) }

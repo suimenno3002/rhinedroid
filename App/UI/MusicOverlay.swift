@@ -100,7 +100,7 @@ struct OverviewLayer: View {
 
     var body: some View {
         let layout = model.layout
-        let labelWidth: CGFloat = size.width < 600 ? 116 : 160
+        let labelWidth: CGFloat = size.width < 600 ? 110 : 144
 
         TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { context in
             let _ = context.date
@@ -128,8 +128,8 @@ struct OverviewLayer: View {
                     Text(model.sortMode == .playlists ? "歌单 · \(model.arrangementName)" : "\(model.sortMode.name)浏览收藏")
                         .font(.mi(19)).tracking(2.28)
                     if let currentName = layout.columnNames[safe: model.selectedLane] {
-                        Text("\(currentName)  ·  \(String(format: "%02d", model.selectedLane + 1)) / \(String(format: "%02d", layout.columns.count))")
-                            .font(.mi(11)).monospacedDigit().foregroundStyle(palette.accent)
+                        Text(currentName)
+                            .font(.mi(11)).foregroundStyle(palette.accent)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -181,13 +181,11 @@ struct OverviewLayer: View {
         let isSelected = label.lane == model.selectedLane
         let isExpanded = expandedLane == label.lane
         let enterWidth: CGFloat = 76
-        let cardHeight: CGFloat = 50
+        let cardHeight: CGFloat = 38
         let stemHeight: CGFloat = 22
         let cx = CGFloat(label.x) * size.width
         let cy = CGFloat(label.y) * size.height
-        let unitText = model.sortMode.usesGroups ? "首曲目" : "张专辑"
         let title = model.layout.columnNames[safe: label.lane] ?? ""
-        let caption = "\(String(format: "%02d", label.lane + 1)) / \(label.count) \(unitText)"
 
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 0) {
@@ -196,15 +194,13 @@ struct OverviewLayer: View {
                         expandedLane = isExpanded ? nil : label.lane
                     }
                 } label: {
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(title).font(.mi(12)).foregroundStyle(palette.ink).lineLimit(1)
-                        Text(caption).font(.mi(9)).tracking(0.54).monospacedDigit().foregroundStyle(palette.muted).lineLimit(1)
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.top, 10)
-                    .padding(.bottom, 9)
-                    .frame(width: labelWidth, height: cardHeight, alignment: .leading)
-                    .contentShape(Rectangle())
+                    Text(title)
+                        .font(.mi(12))
+                        .foregroundStyle(palette.ink)
+                        .lineLimit(1)
+                        .padding(.horizontal, 12)
+                        .frame(width: labelWidth, height: cardHeight, alignment: .leading)
+                        .contentShape(Rectangle().inset(by: -5))
                 }
                 .buttonStyle(.plain)
                 .hoverEffect(.highlight)
@@ -274,7 +270,7 @@ struct OverviewLayer: View {
             if rankA != rankB { return rankA < rankB }
             return abs(a.x - 0.5) < abs(b.x - 0.5)
         }
-        let labelW: CGFloat = size.width < 600 ? 116 : 160
+        let labelW: CGFloat = size.width < 600 ? 110 : 144
         let enterW: CGFloat = 76
         var placed: [(minX: CGFloat, maxX: CGFloat, y: CGFloat, item: ArchiveScene.ColumnLabel)] = []
         for item in candidates {
@@ -283,9 +279,9 @@ struct OverviewLayer: View {
             let extra: CGFloat = item.lane == expanded ? enterW : 0
             let left = cx - labelW / 2
             let right = cx + labelW / 2 + extra
-            guard left >= 14, right <= size.width - 14, cy >= 115, cy <= size.height - 96 else { continue }
+            guard left >= 14, right <= size.width - 14, cy >= 104, cy <= size.height - 96 else { continue }
             let overlaps = placed.contains { p in
-                abs(cy - p.y) < 62 && left < p.maxX + 10 && right > p.minX - 10
+                abs(cy - p.y) < 50 && left < p.maxX + 10 && right > p.minX - 10
             }
             if !overlaps { placed.append((left, right, cy, item)) }
         }

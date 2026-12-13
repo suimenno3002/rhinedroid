@@ -12,13 +12,22 @@ final class LyricsStore {
     func lines(for song: Song, client: SubsonicClient?) -> [LyricLine]? {
         if let lines = cache[song.id] { return lines }
         guard let client, !loading.contains(song.id) else { return nil }
+        fetch(song: song, client: client)
+        return nil
+    }
+
+    func reload(song: Song, client: SubsonicClient?) {
+        guard let client, !loading.contains(song.id) else { return }
+        cache.removeValue(forKey: song.id)
+        fetch(song: song, client: client)
+    }
+
+    private func fetch(song: Song, client: SubsonicClient) {
         loading.insert(song.id)
         Task {
-            let text = try? await client.lyrics(artist: song.artist ?? "", title: song.title)
-            cache[song.id] = text.map(LyricsParser.parse) ?? []
+            cache[song.id] = await client.lyricLines(for: song)
             loading.remove(song.id)
         }
-        return nil
     }
 }
 
@@ -49,23 +58,31 @@ struct LyricsView: View {
                                     default: return 0.24
                                     }
                                 }()
-                                Text(line.text)
-                                    .font(.mi(compact ? 15 : 19, isActive ? .demibold : .regular))
-                                    .lineSpacing(6)
-                                    .foregroundStyle(isActive ? palette.accent : (line.time == nil ? palette.ink : palette.muted))
-                                    .opacity(fade)
-                                    .scaleEffect(isActive ? 1.03 : 1.0, anchor: .leading)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(.vertical, 2)
-                                    .contentShape(Rectangle())
-                                    .onTapGesture {
-                                        if playing, let t = line.time {
-                                            UISelectionFeedbackGenerator().selectionChanged()
-                                            model.player.seek(to: t)
-                                        }
+                                VStack(alignment: .leading, spacing: compact ? 3 : 5) {
+                                    Text(line.text)
+                                        .font(.mi(compact ? 15 : 19, isActive ? .demibold : .regular))
+                                        .lineSpacing(6)
+                                        .foregroundStyle(isActive ? palette.accent : (line.time == nil ? palette.ink : palette.muted))
+                                    if let secondary = line.secondary, !secondary.isEmpty {
+                                        Text(secondary)
+                                            .font(.mi(compact ? 12.5 : 14.5, .regular))
+                                            .lineSpacing(5)
+                                            .foregroundStyle(isActive ? palette.accent.opacity(0.84) : (line.time == nil ? palette.ink.opacity(0.76) : palette.muted.opacity(0.88)))
                                     }
-                                    .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.36), value: active)
-                                    .id(index)
+                                }
+                                .opacity(fade)
+                                .scaleEffect(isActive ? 1.03 : 1.0, anchor: .leading)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.vertical, 2)
+                                .contentShape(Rectangle())
+                                .onTapGesture {
+                                    if playing, let t = line.time {
+                                        UISelectionFeedbackGenerator().selectionChanged()
+                                        model.player.seek(to: t)
+                                    }
+                                }
+                                .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.36), value: active)
+                                .id(index)
                             }
                         }
                         .padding(.top, compact ? 28 : 48)
@@ -88,6 +105,23 @@ struct LyricsView: View {
                     Rectangle().fill(palette.line).frame(width: 44, height: 1)
                     Text(lines == nil ? "正在从 Navidrome 读取歌词…" : "《\(song.title)》暂未包含内嵌歌词")
                         .font(.mi(13)).foregroundStyle(palette.muted)
+                    if lines != nil, model.client != nil {
+                        Button {
+                            LyricsStore.shared.reload(song: song, client: model.client)
+                        } label: {
+                            HStack(spacing: 6) {
+                                Text("重新读取歌词").font(.mi(11.5))
+                                Text("↻").font(.mi(12))
+                            }
+                            .foregroundStyle(palette.ink)
+                            .padding(.vertical, 7)
+                            .overlay(alignment: .bottom) { Rectangle().fill(palette.line).frame(height: 1) }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .hoverEffect(.highlight)
+                        .padding(.top, 6)
+                    }
                 }
                 .padding(.top, 32)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

@@ -37,6 +37,10 @@ jobs:
           ls -la upstream/web/public/audio/observatory-preview.mp3
           ls -la upstream/web/public/fonts
 
+      - name: Run RhineKit unit tests
+        run: |
+          swift test --package-path RhineKit
+
       - name: Archive unsigned RhinePad.app
         env:
           BUILD_CONFIG: ${{ inputs.configuration || 'Release' }}
@@ -65,12 +69,12 @@ jobs:
 
           mkdir -p build/ipa/Payload
           cp -R "$APP_PATH" build/ipa/Payload/
-          (cd build/ipa && zip -r -9 ../RhinePad-unsigned.ipa Payload)
-          ls -lh build/RhinePad-unsigned.ipa
+          (cd build/ipa && zip -r -9 ../com.sonnyboy.rhinepad.ipa Payload)
+          ls -lh build/com.sonnyboy.rhinepad.ipa
 
-      - name: Upload RhinePad-unsigned.ipa artifact
+      - name: Upload com.sonnyboy.rhinepad.ipa artifact
         uses: actions/upload-artifact@v4
         with:
           name: RhinePad-unsigned-ipa
-          path: build/RhinePad-unsigned.ipa
+          path: build/com.sonnyboy.rhinepad.ipa
           retention-days: 14
