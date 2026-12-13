@@ -340,7 +340,7 @@ public enum EmbeddedLyrics {
         var seen: [String] = []
         while pos + 8 <= bytes.count {
             let size32 = UInt32(bytes[pos]) << 24 | UInt32(bytes[pos + 1]) << 16 | UInt32(bytes[pos + 2]) << 8 | UInt32(bytes[pos + 3])
-            let type = String(bytes: bytes[(pos + 4)..<(pos + 8)], encoding: .isoLatin1) ?? ""
+            let type = String(data: Data(bytes[(pos + 4)..<(pos + 8)]), encoding: .isoLatin1) ?? ""
             var headerLen = 8
             let boxLen: Int
             if size32 == 1 {
@@ -399,7 +399,7 @@ public enum EmbeddedLyrics {
             let t0 = ilst[pos + 4], t1 = ilst[pos + 5], t2 = ilst[pos + 6], t3 = ilst[pos + 7]
             let label = t0 == 0xA9
                 ? "©\(String(decoding: [t1, t2, t3], as: UTF8.self))"
-                : (String(bytes: [t0, t1, t2, t3], encoding: .isoLatin1) ?? "")
+                : (String(data: Data([t0, t1, t2, t3]), encoding: .isoLatin1) ?? "")
             if !atoms.contains(label) { atoms.append(label) }
 
             let isLyricAtom = (t0 == 0xA9 && t1 == 0x6C && t2 == 0x79 && t3 == 0x72) // ©lyr
@@ -699,7 +699,7 @@ public enum EmbeddedLyrics {
                             }
                         }
                     }
-                    tags += apeKeys.isEmpty ? ["APEv2"] : apeKeys.prefix(8)
+                    tags += apeKeys.isEmpty ? ["APEv2"] : Array(apeKeys.prefix(8))
                 }
             }
         }
@@ -730,7 +730,7 @@ public enum EmbeddedLyrics {
         for v: UInt8 in [3, 4] {
             if let idx = lastIndexOf([0x49, 0x44, 0x33, v, 0x00], in: bytes), idx > 0 {
                 let (res, _) = parseID3v2(Array(bytes[idx...]))
-                tags += res.tags.map { "尾ID3:\($0)" }.prefix(6)
+                tags += Array(res.tags.prefix(6)).map { "尾ID3:\($0)" }
                 if case let .found(text) = res.step, !found.contains(text) {
                     found.append(text)
                 }
