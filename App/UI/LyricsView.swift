@@ -7,6 +7,7 @@ import UIKit
 final class LyricsStore {
     static let shared = LyricsStore()
     private(set) var cache: [String: [LyricLine]] = [:]
+    private(set) var diagnostics: [String: String] = [:]
     private var loading = Set<String>()
 
     func lines(for song: Song, client: SubsonicClient?) -> [LyricLine]? {
@@ -19,13 +20,18 @@ final class LyricsStore {
     func reload(song: Song, client: SubsonicClient?) {
         guard let client, !loading.contains(song.id) else { return }
         cache.removeValue(forKey: song.id)
+        diagnostics.removeValue(forKey: song.id)
         fetch(song: song, client: client)
     }
 
     private func fetch(song: Song, client: SubsonicClient) {
         loading.insert(song.id)
         Task {
-            cache[song.id] = await client.lyricLines(for: song)
+            let result = await client.lyricLookup(for: song)
+            cache[song.id] = result.lines
+            if let diag = result.diagnostic {
+                diagnostics[song.id] = diag
+            }
             loading.remove(song.id)
         }
     }
@@ -121,6 +127,15 @@ struct LyricsView: View {
                         .buttonStyle(.plain)
                         .hoverEffect(.highlight)
                         .padding(.top, 6)
+
+                        if let diag = LyricsStore.shared.diagnostics[song.id], !diag.isEmpty {
+                            Text("标签诊断 · \(diag)")
+                                .font(.mi(9.5))
+                                .lineSpacing(4)
+                                .foregroundStyle(palette.muted.opacity(0.76))
+                                .textSelection(.enabled)
+                                .padding(.top, 8)
+                        }
                     }
                 }
                 .padding(.top, 32)

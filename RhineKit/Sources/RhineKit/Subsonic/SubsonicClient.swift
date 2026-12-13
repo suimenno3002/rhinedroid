@@ -151,21 +151,39 @@ public final class SubsonicClient: Sendable {
         return value?.isEmpty == false ? value : nil
     }
 
-    /// Three-stage lyrics resolver:
-    /// 1. OpenSubsonic `getLyricsBySongId(id:)` (immune to subtitle parentheses & multi-artist display strings);
-    /// 2. Direct audio header embedded tag extraction (`FLAC` Vorbis Comment / `MP3` ID3v2 / `M4A` `©lyr`)
-    ///    when Navidrome skipped `jpn`/`zho` tags, lacked `getLyricsBySongId`, or wasn't full-scanned;
-    /// 3. Legacy `getLyrics` with subtitle-stripped title & primary-artist fallbacks.
-    public func lyricLines(for song: Song) async -> [LyricLine] {
-        if let structured = try? await structuredLyrics(songId: song.id) {
+    public struct LyricsLookupResult: Equatable, Sendable {
+        public var lines: [LyricLine]
+        public var diagnostic: String?
+
+        public init(lines: [LyricLine], diagnostic: String? = nil) {
+            self.lines = lines
+            self.diagnostic = diagnostic
+        }
+    }
+
+    /// Three-stage lyrics resolver with tag-frame diagnostic report when empty.
+    public func lyricLookup(for song: Song) async -> LyricsLookupResult {
+        var diagParts: [String] = []
+
+        do {
+            let structured = try await structuredLyrics(songId: song.id)
             let parsed = LyricsParser.fromStructured(structured)
-            if !parsed.isEmpty { return parsed }
+            if !parsed.isEmpty { return LyricsLookupResult(lines: parsed) }
+            diagParts.append("ID接口: 空")
+        } catch {
+            diagParts.append("ID接口: 不可用")
         }
 
-        if let embedded = await EmbeddedLyrics.fetch(from: streamURL(id: song.id), session: session, suffix: song.suffix) {
+        let probe = await EmbeddedLyrics.fetchWithReport(
+            from: streamURL(id: song.id),
+            session: session,
+            suffix: song.suffix
+        )
+        if let embedded = probe.text {
             let parsed = LyricsParser.parse(embedded)
-            if !parsed.isEmpty { return parsed }
+            if !parsed.isEmpty { return LyricsLookupResult(lines: parsed) }
         }
+        diagParts.append(probe.diagnostic)
 
         let titles = LyricsParser.titleCandidates(for: song.title)
         let artists = LyricsParser.artistCandidates(for: song.artist)
@@ -173,11 +191,16 @@ public final class SubsonicClient: Sendable {
             for artist in artists {
                 if let raw = try? await lyrics(artist: artist, title: title) {
                     let parsed = LyricsParser.parse(raw)
-                    if !parsed.isEmpty { return parsed }
+                    if !parsed.isEmpty { return LyricsLookupResult(lines: parsed) }
                 }
             }
         }
-        return []
+
+        return LyricsLookupResult(lines: [], diagnostic: diagParts.joined(separator: " · "))
+    }
+
+    public func lyricLines(for song: Song) async -> [LyricLine] {
+        await lyricLookup(for: song).lines
     }
 
     public func star(id: String, _ on: Bool = true) async throws { _ = try await call(on ? "star" : "unstar", ["id": id]) }
