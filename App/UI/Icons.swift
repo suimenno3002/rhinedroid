@@ -84,7 +84,9 @@ struct SVGPath: Shape {
 
 /// The 24-unit icon set; `fill` parts are drawn filled, the rest stroked at 1.5 units (music-app.ts svg()).
 enum Icon {
-    case play, pause, stop, search, settings, playlists, previous, next, speaker, folder, grid, chevronLeft
+    case play, pause, stop, search, settings, playlists, previous, next, speaker, folder, grid, chevronLeft, heart, heartFilled
+
+    private static let heartPath = "M 12 20.4 C 12 20.4, 4 15.0, 4 9.3 C 4 6.4, 6.3 4.2, 9.0 4.2 C 10.7 4.2, 12 5.2, 12 6.5 C 12 5.2, 13.3 4.2, 15.0 4.2 C 17.7 4.2, 20 6.4, 20 9.3 C 20 15.0, 12 20.4, 12 20.4 Z"
 
     var strokes: [String] {
         switch self {
@@ -99,6 +101,7 @@ enum Icon {
         case .folder: ["M3 7V5h6l2 2h10v13H3Z"]
         case .grid: ["M3 3h6v7H3Z", "M15 3h6v7h-6Z", "M3 14h6v7H3Z", "M15 14h6v7h-6Z"]
         case .chevronLeft: ["M15 5l-7 7 7 7"]
+        case .heart, .heartFilled: [Self.heartPath]
         }
     }
 
@@ -109,6 +112,7 @@ enum Icon {
         case .playlists: ["M16 12L20.5 14.75L16 17.5Z"]
         case .previous: ["M19 5 8 12l11 7Z"]
         case .next: ["M5 5l11 7-11 7Z"]
+        case .heartFilled: [Self.heartPath]
         default: []
         }
     }

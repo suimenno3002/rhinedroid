@@ -2,6 +2,93 @@
 // (MIT, Copyright (c) 2026 LBEILC, Copyright (c) 2026 RonaldDeng).
 import Foundation
 
+/// Splits bilingual titles into a primary display title and a parenthesised translation subtitle:
+/// - Chinese main + English translation: `"万物不如你 (Nothing Compares)"`
+/// - Japanese main (containing Kana) + Chinese or English translation: `"ちっちゃな私（小小的我）"`
+/// - English / Korean main + Chinese translation: `"Fly Me to the Moon（带我飞向月球）"`
+/// Non-translation edition / credit tags (`Live`, `inst.`, `CV.`, `feat.`, `伴奏`, `TV Size`, etc.) are kept intact.
+public func splitBilingualTitle(_ raw: String) -> (main: String, translation: String?) {
+    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard let last = trimmed.last, last == ")" || last == "）" else { return (trimmed, nil) }
+
+    var depth = 0
+    var openIdx: String.Index?
+    var cursor = trimmed.endIndex
+    while cursor > trimmed.startIndex {
+        cursor = trimmed.index(before: cursor)
+        let ch = trimmed[cursor]
+        if ch == ")" || ch == "）" {
+            depth += 1
+        } else if ch == "(" || ch == "（" {
+            depth -= 1
+            if depth == 0 {
+                openIdx = cursor
+                break
+            }
+        }
+    }
+    guard let openIndex = openIdx, openIndex > trimmed.startIndex else { return (trimmed, nil) }
+
+    let main = trimmed[..<openIndex].trimmingCharacters(in: .whitespaces)
+    let subStart = trimmed.index(after: openIndex)
+    let subEnd = trimmed.index(before: trimmed.endIndex)
+    guard subStart < subEnd else { return (trimmed, nil) }
+    let sub = trimmed[subStart..<subEnd].trimmingCharacters(in: .whitespaces)
+    guard !main.isEmpty, !sub.isEmpty else { return (trimmed, nil) }
+
+    let lower = sub.lowercased()
+    let editionPrefixes = [
+        "feat.", "feat ", "ft.", "ft ", "cv.", "cv:", "cv：", "cv ",
+        "ver.", "ver ", "disc ", "cd ", "part ", "vol.",
+    ]
+    if editionPrefixes.contains(where: { lower.hasPrefix($0) }) { return (trimmed, nil) }
+    let editionKeywords = [
+        "inst", "inst.", "instrumental", "off vocal", "karaoke", "remix", "remaster", "remastered",
+        "live", "acoustic", "demo", "tv size", "short ver", "short ver.", "full ver", "movie ver",
+        "伴奏", "纯音乐", "无人声", "中文版", "国语版", "粤语版", "日语版", "日文版", "英文版",
+        "翻唱", "翻唱版", "原版", "试听", "试听版", "现场", "现场版", "完整版",
+    ]
+    if editionKeywords.contains(where: { lower == $0 || lower.hasPrefix($0 + " ") || lower.hasSuffix(" " + $0) }) {
+        return (trimmed, nil)
+    }
+
+    let hasHan: (String) -> Bool = { s in
+        s.unicodeScalars.contains {
+            (0x4E00...0x9FFF).contains($0.value)
+                || (0x3400...0x4DBF).contains($0.value)
+                || (0xF900...0xFAFF).contains($0.value)
+        }
+    }
+    let hasKana: (String) -> Bool = { s in
+        s.unicodeScalars.contains {
+            (0x3040...0x30FF).contains($0.value)
+                || (0x31F0...0x31FF).contains($0.value)
+                || (0xFF66...0xFF9F).contains($0.value)
+        }
+    }
+    let hasHangul: (String) -> Bool = { s in
+        s.unicodeScalars.contains { (0xAC00...0xD7AF).contains($0.value) }
+    }
+    let hasLatin: (String) -> Bool = { s in
+        s.unicodeScalars.contains {
+            ($0.value >= 0x41 && $0.value <= 0x5A)
+                || ($0.value >= 0x61 && $0.value <= 0x7A)
+                || (0x00C0...0x024F).contains($0.value)
+        }
+    }
+
+    let mainHan = hasHan(main), mainKana = hasKana(main), mainLatin = hasLatin(main), mainHangul = hasHangul(main)
+    let subHan = hasHan(sub), subKana = hasKana(sub), subLatin = hasLatin(sub)
+
+    let cnToEn = mainHan && !mainKana && subLatin && !subHan && !subKana
+    let jpToCn = mainKana && subHan && !subKana
+    let jpToEn = mainKana && subLatin && !subHan && !subKana
+    let enOrKrToCn = ((mainLatin && !mainHan && !mainKana) || mainHangul) && subHan && !subKana
+
+    guard cnToEn || jpToCn || jpToEn || enOrKrToCn else { return (trimmed, nil) }
+    return (main, sub)
+}
+
 public enum SortMode: String, CaseIterable, Sendable, Codable {
     case genre, artist, album, playlists, favorites
 

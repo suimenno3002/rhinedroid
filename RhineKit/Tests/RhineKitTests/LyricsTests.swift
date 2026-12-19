@@ -129,4 +129,27 @@ import Testing
         fakeMP3.append(contentsOf: [UInt8](repeating: 0, count: 8))
         #expect(EmbeddedLyrics.extract(from: Data(fakeMP3)) == .found("[00:15.00]尾部APE歌词"))
     }
+
+    @Test func splitsMultilingualTitlesWhilePreservingEditionTags() {
+        let jpCn = splitBilingualTitle("ちっちゃな私（小小的我）")
+        #expect(jpCn.main == "ちっちゃな私")
+        #expect(jpCn.translation == "小小的我")
+
+        let jpCnMixed = splitBilingualTitle("夜に駆ける (向夜晚奔去）")
+        #expect(jpCnMixed.main == "夜に駆ける")
+        #expect(jpCnMixed.translation == "向夜晚奔去")
+
+        let enCn = splitBilingualTitle("Fly Me to the Moon（带我飞向月球）")
+        #expect(enCn.main == "Fly Me to the Moon")
+        #expect(enCn.translation == "带我飞向月球")
+
+        let cnEn = splitBilingualTitle("万物不如你 (Nothing Compares)")
+        #expect(cnEn.main == "万物不如你")
+        #expect(cnEn.translation == "Nothing Compares")
+
+        #expect(splitBilingualTitle("ちっちゃな私（伴奏）").translation == nil)
+        #expect(splitBilingualTitle("晴天 (Live)").translation == nil)
+        #expect(splitBilingualTitle("ちっちゃな私 (inst.)").translation == nil)
+        #expect(splitBilingualTitle("歌名 (CV. 飯田ヒカル)").translation == nil)
+    }
 }

@@ -28,7 +28,9 @@ struct DetailView: View {
                 return songs.first
             }()
 
-            ScrollViewReader { proxy in
+            ZStack(alignment: .topLeading) {
+                detailVeil
+                ScrollViewReader { proxy in
                 VStack(alignment: .leading, spacing: 0) {
                     // Pinned: info, transport and tabs stay put; only the list / lyrics below scrolls.
                     VStack(alignment: .leading, spacing: 0) {
@@ -78,7 +80,7 @@ struct DetailView: View {
                         // The rule under the title is the progress line.
                         DetailProgress()
                         facts(album, songs, song: song)
-                        tabs()
+                        tabs(targetSong: activeLyricSong)
                     }
                     .foregroundStyle(palette.ink)
                     .padding(.trailing, 6)
@@ -114,8 +116,12 @@ struct DetailView: View {
                             }
                         } else {
                             ScrollView {
-                                AlbumAboutView(album: album, songs: song.map { [$0] } ?? songs)
-                                    .padding(.trailing, 6)
+                                AlbumAboutView(album: album, songs: songs, focusSong: song) {
+                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                    withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.24)) { tab = 0 }
+                                    model.openParentAlbum(album.id)
+                                }
+                                .padding(.trailing, 6)
                             }
                             .scrollIndicators(.hidden)
                         }
@@ -128,20 +134,43 @@ struct DetailView: View {
                     withAnimation(.timingCurve(0.45, 0, 0.25, 1, duration: 2.0)) { proxy.scrollTo("row-\(index)", anchor: .center) }
                 }
             }
-            .padding(.leading, portrait ? 16 : size.width * 0.53)
-            .padding(.trailing, portrait ? 16 : 20)
-            .padding(.top, portrait ? size.height * 0.51 + 12 : 85)
-            .padding(.bottom, 30)
-            .background(alignment: .top) {
-                if portrait {
-                    LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: palette.pageBackground, location: 34 / (size.height * 0.54))],
-                                   startPoint: .top, endPoint: .bottom)
-                        .padding(.top, size.height * 0.46)
-                        .ignoresSafeArea()
-                }
+                .padding(.leading, portrait ? 16 : size.width * 0.53)
+                .padding(.trailing, portrait ? 16 : 20)
+                .padding(.top, portrait ? size.height * 0.51 + 12 : 85)
+                .padding(.bottom, 30)
+                // List modes keep the list's scroll position while the close-up moves between songs.
+                .id(model.sortMode.usesGroups ? model.sortMode.rawValue : album.id)
             }
-            // List modes keep the list's scroll position while the close-up moves between songs.
-            .id(model.sortMode.usesGroups ? model.sortMode.rawValue : album.id)
+        }
+    }
+
+    @ViewBuilder private var detailVeil: some View {
+        if portrait {
+            LinearGradient(
+                stops: [
+                    .init(color: .clear, location: 0),
+                    .init(color: palette.pageBackground, location: 34 / max(size.height * 0.54, 1)),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .padding(.top, size.height * 0.46)
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+        } else {
+            let day = 1 - palette.night
+            LinearGradient(
+                stops: [
+                    .init(color: .clear, location: 0.38),
+                    .init(color: palette.veil.opacity(0.62 * day + 0.16 * palette.night), location: 0.48),
+                    .init(color: palette.pageBackground.opacity(0.86 * day + 0.28 * palette.night), location: 0.58),
+                    .init(color: palette.pageBackground.opacity(0.95 * day + 0.38 * palette.night), location: 0.88),
+                ],
+                startPoint: .leading,
+                endPoint: .trailing
+            )
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
         }
     }
 
@@ -175,14 +204,14 @@ struct DetailView: View {
         .padding(.top, 14).padding(.bottom, 10)
     }
 
-    private func tabs() -> some View {
+    private func tabs(targetSong: Song?) -> some View {
         HStack(spacing: portrait ? 14 : 20) {
             tabButton(0, "01", "歌单")
             tabButton(1, "02", "歌词")
             tabButton(2, "03", "介绍")
             Spacer()
             let player = model.player
-            HStack(spacing: portrait ? 12 : 18) {
+            HStack(spacing: portrait ? 12 : 16) {
                 modeToggle("随机", on: player.queue.shuffled) { player.setShuffle(!player.queue.shuffled) }
                 modeToggle(["off": "循环", "all": "列表循环", "one": "单曲循环"][player.queue.repeatMode.rawValue] ?? "循环",
                            on: player.queue.repeatMode != .off) {
@@ -191,6 +220,23 @@ struct DetailView: View {
                 }
                 modeToggle("词", on: tab == 1) {
                     withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.22)) { tab = tab == 1 ? 0 : 1 }
+                }
+                if let targetSong {
+                    let starred = model.isStarred(targetSong)
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        model.toggleStar(targetSong)
+                    } label: {
+                        IconView(icon: starred ? .heartFilled : .heart, size: 14.5)
+                            .foregroundStyle(starred ? palette.accent : palette.muted)
+                            .scaleEffect(starred ? 1.06 : 1.0)
+                            .animation(.spring(response: 0.28, dampingFraction: 0.62), value: starred)
+                            .frame(minWidth: 32, minHeight: 48)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .hoverEffect(.highlight)
+                    .accessibilityLabel(starred ? "取消我喜欢" : "加入我喜欢")
                 }
             }
         }
@@ -244,7 +290,7 @@ struct DetailView: View {
                     .contextMenu {
                         Button("下一首播放") { model.player.playNext([song]) }
                         Button("加入播放队列") { model.player.append([song]) }
-                        Button(song.starred == nil ? "加入我喜欢" : "取消我喜欢") { model.toggleStar(song) }
+                        Button(model.isStarred(song) ? "取消我喜欢" : "加入我喜欢") { model.toggleStar(song) }
                         Menu("加入歌单") {
                             ForEach(model.playlists) { list in Button(list.name) { model.add([song], to: list) } }
                         }

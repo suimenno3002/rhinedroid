@@ -49,11 +49,15 @@ final class AppModel {
 
     let player: PlaybackEngine
     let shelf: ShelfController?
+    private var starredOverrides: [String: Bool] = [:]
+    @ObservationIgnored private var favoritesDirty = false
+    @ObservationIgnored private var lastCatalogueSort: SortMode = .genre
     @ObservationIgnored private let defaults = UserDefaults.standard
 
     init() {
         theme = Theme(rawValue: defaults.string(forKey: "rhine.theme") ?? "") ?? .day
         sortMode = SortMode(rawValue: defaults.string(forKey: "rhine.sort") ?? "") ?? .genre
+        if !sortMode.usesGroups { lastCatalogueSort = sortMode }
         playlistId = defaults.string(forKey: "rhine.playlist")
         idleMotion = defaults.object(forKey: "rhine.idle") as? Bool ?? false
         focusDepth = defaults.object(forKey: "rhine.focus") as? Bool ?? true
@@ -145,6 +149,8 @@ final class AppModel {
         layout = LibraryLayout(albums: [], mode: sortMode)
         details = [:]
         playlists = []
+        starredOverrides = [:]
+        favoritesDirty = false
     }
 
     private func connect(url: String, user: String, password: String) {
@@ -172,6 +178,8 @@ final class AppModel {
             LibraryCache.save(albums)
             catalogue = albums
             if sortMode.usesGroups { try await loadGroups(sortMode) }
+            starredOverrides = [:]
+            favoritesDirty = false
             apply(keepSelection: true)
             libraryError = nil
             playlists = (try? await client.playlists()) ?? playlists
@@ -245,6 +253,7 @@ final class AppModel {
         let newPlaylist = mode == .playlists && playlist != nil && playlist != playlistId
         guard mode != sortMode || newPlaylist else { return }
         sortMode = mode
+        if !mode.usesGroups { lastCatalogueSort = mode }
         defaults.set(mode.rawValue, forKey: "rhine.sort")
         if mode == .playlists, let playlist { playlistId = playlist; defaults.set(playlist, forKey: "rhine.playlist") }
         guard mode.usesGroups else { apply(keepSelection: true); return }
@@ -351,6 +360,32 @@ final class AppModel {
         mode = .archive
         shelf?.mode = .archive
         shelf?.perform { $0.setMode(.archive) }
+        if favoritesDirty {
+            favoritesDirty = false
+            if sortMode == .favorites {
+                Task {
+                    if (try? await loadGroups(.favorites)) != nil { apply(keepSelection: true) }
+                }
+            }
+        }
+    }
+
+    /// Switches from single-track list modes (`我喜欢` / `歌单`) to the full album catalogue and inspects `albumId`.
+    func openParentAlbum(_ albumId: String) {
+        touched()
+        favoritesDirty = false
+        if sortMode.usesGroups {
+            let targetMode = lastCatalogueSort.usesGroups ? .genre : lastCatalogueSort
+            sortMode = targetMode
+            defaults.set(targetMode.rawValue, forKey: "rhine.sort")
+            apply(keepSelection: true)
+        }
+        if !selectAlbum(albumId) {
+            setSort(.album)
+            _ = selectAlbum(albumId)
+        }
+        Task { await loadDetail(albumId) }
+        open()
     }
 
     func toggleOverview() {
@@ -416,12 +451,33 @@ final class AppModel {
         player.play(songs, startAt: listPosition(for: key)?.index ?? 0)
     }
 
+    func isStarred(_ song: Song) -> Bool {
+        starredOverrides[song.id] ?? (song.starred != nil)
+    }
+
     func toggleStar(_ song: Song) {
+        guard let client else { return }
+        let next = !isStarred(song)
+        starredOverrides[song.id] = next
+        if let count = favoriteCount {
+            favoriteCount = max(0, count + (next ? 1 : -1))
+        }
         Task {
-            guard let client else { return }
-            try? await client.star(id: song.id, song.starred == nil)
-            if let id = song.albumId { details[id] = nil; await loadDetail(id) }
-            if sortMode == .favorites, (try? await loadGroups(.favorites)) != nil { apply(keepSelection: true) }
+            do {
+                try await client.star(id: song.id, next)
+                if let id = song.albumId { details[id] = nil; await loadDetail(id) }
+                if sortMode == .favorites {
+                    if mode == .detail {
+                        favoritesDirty = true
+                    } else if (try? await loadGroups(.favorites)) != nil {
+                        apply(keepSelection: true)
+                    }
+                } else if sortMode == .playlists {
+                    if (try? await loadGroups(.playlists)) != nil { apply(keepSelection: true) }
+                }
+            } catch {
+                starredOverrides.removeValue(forKey: song.id)
+            }
         }
     }
 

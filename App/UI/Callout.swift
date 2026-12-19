@@ -9,22 +9,6 @@ func clockText(_ seconds: Int) -> String {
     return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
 }
 
-/// Splits "中文主标题 (English Subtitle)" or "中文主标题（English）" into main + translation parts
-/// (ui-spec.md §3.4): main must contain Han characters, bracketed tail must have Latin letters and no Han.
-func splitBilingualTitle(_ raw: String) -> (main: String, translation: String?) {
-    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard let last = trimmed.last, last == ")" || last == "）" else { return (trimmed, nil) }
-    let open: Character = last == ")" ? "(" : "（"
-    guard let openIndex = trimmed.lastIndex(of: open), openIndex > trimmed.startIndex else { return (trimmed, nil) }
-    let main = trimmed[..<openIndex].trimmingCharacters(in: .whitespaces)
-    let sub = trimmed[trimmed.index(after: openIndex)..<trimmed.index(before: trimmed.endIndex)].trimmingCharacters(in: .whitespaces)
-    guard !main.isEmpty, !sub.isEmpty else { return (trimmed, nil) }
-    let hasHan: (String) -> Bool = { s in s.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) || (0x3400...0x4DBF).contains($0.value) } }
-    let hasLatin: (String) -> Bool = { s in s.unicodeScalars.contains { ($0.value >= 0x41 && $0.value <= 0x5A) || ($0.value >= 0x61 && $0.value <= 0x7A) } }
-    guard hasHan(main), hasLatin(sub), !hasHan(sub) else { return (trimmed, nil) }
-    return (main, sub)
-}
-
 /// `.album-callout`: landscape left 64 % / right 20 / top 29 %; portrait left/right 16, bottom 164.
 struct AlbumCallout: View {
     let portrait: Bool

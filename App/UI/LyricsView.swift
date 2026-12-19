@@ -165,14 +165,19 @@ final class AlbumInfoStore {
     }
 }
 
-/// Third detail tab: Subsonic album notes + Rhine archive specification datasheet + whole-album actions.
+/// Third detail tab: Subsonic album notes + Rhine archive specification datasheet + context-aware actions.
 struct AlbumAboutView: View {
     let album: Album
     let songs: [Song]
+    var focusSong: Song? = nil
+    var onOpenFullAlbum: (() -> Void)? = nil
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var palette
     @State private var feedback: String?
     @State private var feedbackTask: Task<Void, Never>?
+
+    private var isSingleTrackMode: Bool { focusSong != nil }
+    private var actionSongs: [Song] { focusSong.map { [$0] } ?? songs }
 
     var body: some View {
         let info = AlbumInfoStore.shared.info(for: album.id, client: model.client)
@@ -192,8 +197,8 @@ struct AlbumAboutView: View {
 
             sectionHeader("ARCHIVE SPECIFICATION / 档案规格", topPadding: notes == nil ? 20 : 18)
             specRow(
-                left: ("VOLUMES & TRACKS / 碟数与曲目", volumesText),
-                right: ("DURATION / 总时长", durationText)
+                left: (isSingleTrackMode ? "TRACK & ALBUM / 所属碟轨" : "VOLUMES & TRACKS / 碟数与曲目", volumesText),
+                right: (isSingleTrackMode ? "DURATION / 曲目时长" : "DURATION / 总时长", durationText)
             )
             specRow(
                 left: ("FORMAT / 音频编码", formatText),
@@ -204,7 +209,7 @@ struct AlbumAboutView: View {
                 right: ("ARCHIVE ID / 档案编号", archiveCode(info))
             )
 
-            if !songs.isEmpty {
+            if !actionSongs.isEmpty || (isSingleTrackMode && onOpenFullAlbum != nil) {
                 HStack(spacing: 8) {
                     Text("ACTIONS / 档案操作")
                         .font(.mi(8)).tracking(1.5).foregroundStyle(palette.muted)
@@ -219,35 +224,41 @@ struct AlbumAboutView: View {
                 .padding(.top, 22)
                 .padding(.bottom, 6)
 
-                actionRow("下一首播放整张专辑", glyph: "↗") {
-                    model.player.playNext(songs)
-                    showFeedback("已加入下一首播放")
+                if isSingleTrackMode, let onOpenFullAlbum {
+                    actionRow("查看所属完整专辑", glyph: "↗", action: onOpenFullAlbum)
                 }
-                actionRow("追加至当前播放队列", glyph: "↗") {
-                    model.player.append(songs)
-                    showFeedback("已追加 \(songs.count) 首至队列")
-                }
-                if !model.playlists.isEmpty {
-                    Menu {
-                        ForEach(model.playlists) { list in
-                            Button(list.name) {
-                                model.add(songs, to: list)
-                                showFeedback("已加入「\(list.name)」")
-                            }
-                        }
-                    } label: {
-                        HStack {
-                            Text("整张加入歌单").font(.mi(12)).foregroundStyle(palette.ink)
-                            Spacer()
-                            Text("+").font(.mi(16)).foregroundStyle(palette.muted)
-                        }
-                        .padding(.vertical, 10)
-                        .frame(minHeight: 44)
-                        .overlay(alignment: .bottom) { Rectangle().fill(palette.line).frame(height: 1) }
-                        .contentShape(Rectangle())
+
+                if !actionSongs.isEmpty {
+                    actionRow(isSingleTrackMode ? "下一首播放此曲" : "下一首播放整张专辑", glyph: "↗") {
+                        model.player.playNext(actionSongs)
+                        showFeedback("已加入下一首播放")
                     }
-                    .buttonStyle(.plain)
-                    .hoverEffect(.highlight)
+                    actionRow(isSingleTrackMode ? "追加此曲至播放队列" : "追加至当前播放队列", glyph: "↗") {
+                        model.player.append(actionSongs)
+                        showFeedback(isSingleTrackMode ? "已追加至队列" : "已追加 \(actionSongs.count) 首至队列")
+                    }
+                    if !model.playlists.isEmpty {
+                        Menu {
+                            ForEach(model.playlists) { list in
+                                Button(list.name) {
+                                    model.add(actionSongs, to: list)
+                                    showFeedback("已加入「\(list.name)」")
+                                }
+                            }
+                        } label: {
+                            HStack {
+                                Text(isSingleTrackMode ? "将此曲加入歌单" : "整张加入歌单").font(.mi(12)).foregroundStyle(palette.ink)
+                                Spacer()
+                                Text("+").font(.mi(16)).foregroundStyle(palette.muted)
+                            }
+                            .padding(.vertical, 10)
+                            .frame(minHeight: 44)
+                            .overlay(alignment: .bottom) { Rectangle().fill(palette.line).frame(height: 1) }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .hoverEffect(.highlight)
+                    }
                 }
             }
         }
@@ -257,23 +268,38 @@ struct AlbumAboutView: View {
     }
 
     private var volumesText: String {
+        if let focusSong {
+            let total = songs.isEmpty ? (album.songCount ?? 1) : songs.count
+            let discs = max(1, Set(songs.compactMap(\.discNumber)).count)
+            let trk = focusSong.track ?? songs.firstIndex(where: { $0.id == focusSong.id }).map { $0 + 1 }
+            if total <= 1 { return "单曲发行 · 1 首" }
+            if discs > 1 || (focusSong.discNumber ?? 1) > 1 {
+                return "DISC \(focusSong.discNumber ?? 1) · 第 \(trk.map(String.init) ?? "-") / \(total) 首"
+            }
+            if let trk { return "第 \(trk) 首 / 专辑共 \(total) 首" }
+            return "专辑共 \(total) 首"
+        }
         let discs = max(1, Set(songs.compactMap(\.discNumber)).count)
         let count = songs.isEmpty ? (album.songCount ?? 0) : songs.count
         return discs > 1 ? "\(discs) DISCS · \(count) 首" : "1 DISC · \(count) 首"
     }
 
     private var durationText: String {
+        if let focusSong {
+            let d = focusSong.duration ?? 0
+            return d > 0 ? clockText(d) : "未提供"
+        }
         let total = songs.isEmpty ? (album.duration ?? 0) : songs.reduce(0) { $0 + ($1.duration ?? 0) }
         return total > 0 ? clockText(total) : "未提供"
     }
 
     private var formatText: String {
-        let formats = Array(Set(songs.compactMap { $0.suffix?.uppercased() })).sorted()
+        let formats = Array(Set(actionSongs.compactMap { $0.suffix?.uppercased() })).sorted()
         return formats.isEmpty ? "NAVIDROME STREAM" : formats.joined(separator: " / ")
     }
 
     private var bitrateText: String {
-        let rates = songs.compactMap(\.bitRate).filter { $0 > 0 }
+        let rates = actionSongs.compactMap(\.bitRate).filter { $0 > 0 }
         guard let lo = rates.min(), let hi = rates.max() else { return "原盘流 / 未标注" }
         return lo == hi ? "\(lo) kbps" : "\(lo)–\(hi) kbps"
     }
