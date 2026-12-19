@@ -116,11 +116,16 @@ struct DetailView: View {
                             }
                         } else {
                             ScrollView {
-                                AlbumAboutView(album: album, songs: songs, focusSong: song) {
-                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                    withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.24)) { tab = 0 }
-                                    model.openParentAlbum(album.id)
-                                }
+                                AlbumAboutView(
+                                    album: album,
+                                    songs: songs,
+                                    focusSong: song,
+                                    onOpenFullAlbum: {
+                                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                        withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.24)) { tab = 0 }
+                                        model.openParentAlbum(album.id)
+                                    }
+                                )
                                 .padding(.trailing, 6)
                             }
                             .scrollIndicators(.hidden)

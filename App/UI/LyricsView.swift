@@ -169,12 +169,24 @@ final class AlbumInfoStore {
 struct AlbumAboutView: View {
     let album: Album
     let songs: [Song]
-    var focusSong: Song? = nil
-    var onOpenFullAlbum: (() -> Void)? = nil
+    let focusSong: Song?
+    let onOpenFullAlbum: (() -> Void)?
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var palette
     @State private var feedback: String?
     @State private var feedbackTask: Task<Void, Never>?
+
+    init(
+        album: Album,
+        songs: [Song],
+        focusSong: Song? = nil,
+        onOpenFullAlbum: (() -> Void)? = nil
+    ) {
+        self.album = album
+        self.songs = songs
+        self.focusSong = focusSong
+        self.onOpenFullAlbum = onOpenFullAlbum
+    }
 
     private var isSingleTrackMode: Bool { focusSong != nil }
     private var actionSongs: [Song] { focusSong.map { [$0] } ?? songs }
