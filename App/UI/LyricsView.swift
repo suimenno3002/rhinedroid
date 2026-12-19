@@ -173,8 +173,8 @@ struct AlbumAboutView: View {
     let onOpenFullAlbum: (() -> Void)?
     @Environment(AppModel.self) private var model
     @Environment(\.palette) private var palette
-    @State private var feedback: String?
-    @State private var feedbackTask: Task<Void, Never>?
+    @State private var feedback: String? = nil
+    @State private var feedbackTask: Task<Void, Never>? = nil
 
     init(
         album: Album,

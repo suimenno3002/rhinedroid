@@ -322,7 +322,7 @@ extension DetailView {
                 .contextMenu {
                     Button("下一首播放") { model.player.playNext([song]) }
                     Button("加入播放队列") { model.player.append([song]) }
-                    Button(song.starred == nil ? "加入我喜欢" : "取消我喜欢") { model.toggleStar(song) }
+                    Button(model.isStarred(song) ? "取消我喜欢" : "加入我喜欢") { model.toggleStar(song) }
                 }
             }
         }

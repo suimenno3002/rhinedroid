@@ -56,8 +56,9 @@ final class AppModel {
 
     init() {
         theme = Theme(rawValue: defaults.string(forKey: "rhine.theme") ?? "") ?? .day
-        sortMode = SortMode(rawValue: defaults.string(forKey: "rhine.sort") ?? "") ?? .genre
-        if !sortMode.usesGroups { lastCatalogueSort = sortMode }
+        let initialSort = SortMode(rawValue: defaults.string(forKey: "rhine.sort") ?? "") ?? .genre
+        sortMode = initialSort
+        if !initialSort.usesGroups { lastCatalogueSort = initialSort }
         playlistId = defaults.string(forKey: "rhine.playlist")
         idleMotion = defaults.object(forKey: "rhine.idle") as? Bool ?? false
         focusDepth = defaults.object(forKey: "rhine.focus") as? Bool ?? true
